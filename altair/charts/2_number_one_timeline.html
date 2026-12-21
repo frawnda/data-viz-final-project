@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <style>
+    #vis.vega-embed {
+      width: 100%;
+      display: flex;
+    }
+
+    #vis.vega-embed details,
+    #vis.vega-embed details summary {
+      position: relative;
+    }
+  </style>
+  <script type="text/javascript" src="https://cdn.jsdelivr.net/npm/vega@6"></script>
+  <script type="text/javascript" src="https://cdn.jsdelivr.net/npm/vega-lite@6.4.1"></script>
+  <script type="text/javascript" src="https://cdn.jsdelivr.net/npm/vega-embed@7"></script>
+</head>
+<body>
+  <div id="vis"></div>
+  <script>
+    (function(vegaEmbed) {
+      var spec = {"config": {"view": {"continuousWidth": 300, "continuousHeight": 300}}, "layer": [{"mark": {"type": "bar", "stroke": "white", "strokeWidth": 1.5}, "encoding": {"color": {"field": "name", "legend": null, "scale": {"scheme": "tableau20"}, "type": "nominal"}, "tooltip": [{"field": "name", "type": "nominal"}, {"field": "start", "type": "quantitative"}, {"field": "end", "type": "quantitative"}, {"field": "years", "type": "quantitative"}], "x": {"axis": {"format": "d"}, "field": "start", "scale": {"domain": [1880, 2021], "nice": false}, "title": null, "type": "quantitative"}, "x2": {"field": "end_excl"}, "y": {"axis": {"labelFontSize": 13, "labelFontWeight": "bold"}, "field": "Sex", "sort": ["Girls", "Boys"], "title": null, "type": "nominal"}}}, {"mark": {"type": "text", "color": "white", "fontSize": 11, "fontWeight": "bold"}, "encoding": {"text": {"field": "label", "type": "nominal"}, "x": {"field": "mid", "type": "quantitative"}, "y": {"axis": {"labelFontSize": 13, "labelFontWeight": "bold"}, "field": "Sex", "sort": ["Girls", "Boys"], "title": null, "type": "nominal"}}}], "data": {"name": "data-ed3ee2b53ac45dfbd77e237de194c599"}, "height": 110, "title": "The #1 name each year", "width": 820, "$schema": "https://vega.github.io/schema/vega-lite/v6.4.1.json", "datasets": {"data-ed3ee2b53ac45dfbd77e237de194c599": [{"Sex": "Boys", "reign": 15, "name": "John", "start": 1880, "end": 1923, "years": 44, "end_excl": 1924, "mid": 1902.0, "label": "John"}, {"Sex": "Boys", "reign": 16, "name": "Robert", "start": 1924, "end": 1939, "years": 16, "end_excl": 1940, "mid": 1932.0, "label": "Robert"}, {"Sex": "Boys", "reign": 17, "name": "James", "start": 1940, "end": 1952, "years": 13, "end_excl": 1953, "mid": 1946.5, "label": "James"}, {"Sex": "Boys", "reign": 18, "name": "Robert", "start": 1953, "end": 1953, "years": 1, "end_excl": 1954, "mid": 1953.5, "label": ""}, {"Sex": "Boys", "reign": 19, "name": "Michael", "start": 1954, "end": 1959, "years": 6, "end_excl": 1960, "mid": 1957.0, "label": ""}, {"Sex": "Boys", "reign": 20, "name": "David", "start": 1960, "end": 1960, "years": 1, "end_excl": 1961, "mid": 1960.5, "label": ""}, {"Sex": "Boys", "reign": 21, "name": "Michael", "start": 1961, "end": 1998, "years": 38, "end_excl": 1999, "mid": 1980.0, "label": "Michael"}, {"Sex": "Boys", "reign": 22, "name": "Jacob", "start": 1999, "end": 2012, "years": 14, "end_excl": 2013, "mid": 2006.0, "label": "Jacob"}, {"Sex": "Boys", "reign": 23, "name": "Noah", "start": 2013, "end": 2016, "years": 4, "end_excl": 2017, "mid": 2015.0, "label": ""}, {"Sex": "Boys", "reign": 24, "name": "Liam", "start": 2017, "end": 2020, "years": 4, "end_excl": 2021, "mid": 2019.0, "label": ""}, {"Sex": "Girls", "reign": 1, "name": "Mary", "start": 1880, "end": 1946, "years": 67, "end_excl": 1947, "mid": 1913.5, "label": "Mary"}, {"Sex": "Girls", "reign": 2, "name": "Linda", "start": 1947, "end": 1952, "years": 6, "end_excl": 1953, "mid": 1950.0, "label": ""}, {"Sex": "Girls", "reign": 3, "name": "Mary", "start": 1953, "end": 1961, "years": 9, "end_excl": 1962, "mid": 1957.5, "label": "Mary"}, {"Sex": "Girls", "reign": 4, "name": "Lisa", "start": 1962, "end": 1969, "years": 8, "end_excl": 1970, "mid": 1966.0, "label": "Lisa"}, {"Sex": "Girls", "reign": 5, "name": "Jennifer", "start": 1970, "end": 1984, "years": 15, "end_excl": 1985, "mid": 1977.5, "label": "Jennifer"}, {"Sex": "Girls", "reign": 6, "name": "Jessica", "start": 1985, "end": 1990, "years": 6, "end_excl": 1991, "mid": 1988.0, "label": ""}, {"Sex": "Girls", "reign": 7, "name": "Ashley", "start": 1991, "end": 1992, "years": 2, "end_excl": 1993, "mid": 1992.0, "label": ""}, {"Sex": "Girls", "reign": 8, "name": "Jessica", "start": 1993, "end": 1995, "years": 3, "end_excl": 1996, "mid": 1994.5, "label": ""}, {"Sex": "Girls", "reign": 9, "name": "Emily", "start": 1996, "end": 2007, "years": 12, "end_excl": 2008, "mid": 2002.0, "label": "Emily"}, {"Sex": "Girls", "reign": 10, "name": "Emma", "start": 2008, "end": 2008, "years": 1, "end_excl": 2009, "mid": 2008.5, "label": ""}, {"Sex": "Girls", "reign": 11, "name": "Isabella", "start": 2009, "end": 2010, "years": 2, "end_excl": 2011, "mid": 2010.0, "label": ""}, {"Sex": "Girls", "reign": 12, "name": "Sophia", "start": 2011, "end": 2013, "years": 3, "end_excl": 2014, "mid": 2012.5, "label": ""}, {"Sex": "Girls", "reign": 13, "name": "Emma", "start": 2014, "end": 2018, "years": 5, "end_excl": 2019, "mid": 2016.5, "label": ""}, {"Sex": "Girls", "reign": 14, "name": "Olivia", "start": 2019, "end": 2020, "years": 2, "end_excl": 2021, "mid": 2020.0, "label": ""}]}};
+      var embedOpt = {"mode": "vega-lite"};
+
+      function showError(el, error){
+          el.innerHTML = ('<div style="color:red;">'
+                          + '<p>JavaScript Error: ' + error.message + '</p>'
+                          + "<p>This usually means there's a typo in your chart specification. "
+                          + "See the javascript console for the full traceback.</p>"
+                          + '</div>');
+          throw error;
+      }
+      const el = document.getElementById('vis');
+      vegaEmbed("#vis", spec, embedOpt)
+        .catch(error => showError(el, error));
+    })(vegaEmbed);
+
+  </script>
+</body>
+</html>

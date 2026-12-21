@@ -1,0 +1,615 @@
+<!doctype html>
+<notebook theme="air">
+  <title>The Rise and Fall of American Baby Names</title>
+  <script id="17" type="text/markdown">
+    # The Rise and Fall of American Baby Names
+
+  </script>
+  <script id="31" type="text/markdown">
+    American baby names now rise and fall far faster than they used to: Mary was #1 for 67 straight years and John for 44, but recent #1 names last only 1–5 years, and the share of babies given a top 10 name has fallen from 44% of boys and 25% of girls in 1880 to just 8% of each in 2020.
+  </script>
+  <script id="6" type="text/x-tsx" pinned="">
+    const raw = await FileAttachment("top_names_national.csv").csv({typed: true});
+  </script>
+  <script id="8" type="text/x-tsx" pinned="">
+    const data = raw.filter(d => d.sex === sex);
+  </script>
+  <script id="9" type="text/x-tsx" pinned="">
+    const names = Array.from(new Set(data.map(d => d.name))).sort();
+  </script>
+  <script id="29" type="text/markdown">
+    Watch the 20 most popular names for girls or boys race through every year from 1880 to 2020. Bar length is the number of babies, and color shows momentum (blue = rising fast, red = falling fast). Pick a name in "Follow a name" to trace its rank, even after it drops out of the top 20.
+  </script>
+  <script id="7" type="text/x-tsx">
+    const sex = view(Inputs.radio(new Map([["Girls", "F"], ["Boys", "M"]]), {label: "Sex", value: "F"}));
+  </script>
+  <script id="10" type="text/x-tsx">
+    const highlightInput = Inputs.select([null, ...names], {
+      label: "Follow a name",
+      format: d => d ?? "(none)"
+    });
+    const highlight = view(highlightInput);
+  </script>
+  <script id="20" type="text/x-tsx">
+    // Play/pause button + scrubber + year label + speed. It is a plain object (not a view) so
+    // that using it never restarts the chart; the chart cell drives it and listens to it.
+    const player = (() => {
+      const max = keyframes.length - 1;
+      const target = new EventTarget();
+      const state = {index: 0, playing: true, pendingSeek: null, speed: 1};
+
+      const button = html`<button type="button" style="min-width: 6.5em;"></button>`;
+      const slider = html`<input type="range" min="0" max="${max}" step="1" value="0" style="flex: 1; max-width: 520px;">`;
+      const label = html`<span style="font: bold 14px var(--sans-serif); font-variant-numeric: tabular-nums; min-width: 3em;"></span>`;
+      const speedSelect = html`<select title="Playback speed">${[0.25, 0.5, 1, 1.5, 2].map(s => html`<option value=${s} selected=${s === 1}>${s}×</option>`)}</select>`;
+      const node = html`<div style="display: flex; align-items: center; gap: 0.8em; margin: 0.5em 0;">${button}${slider}${label}${speedSelect}</div>`;
+
+      const sync = () => {
+        button.textContent = state.playing ? "⏸ Pause" : state.index >= max ? "↻ Replay" : "▶ Play";
+        slider.value = state.index;
+        label.textContent = Math.floor(keyframes[state.index][0]);
+      };
+      const changed = () => { sync(); target.dispatchEvent(new Event("change")); };
+
+      button.onclick = () => {
+        if (state.playing) state.playing = false;
+        else { state.playing = true; if (state.index >= max) state.pendingSeek = 0; }
+        changed();
+      };
+      slider.oninput = () => { state.pendingSeek = +slider.value; changed(); };
+      speedSelect.onchange = () => { state.speed = +speedSelect.value; };  // picked up on the next frame; no restart
+      sync();
+
+      return {
+        node, max,
+        get index() { return state.index; },
+        get year() { return Math.floor(keyframes[state.index][0]); },
+        get playing() { return state.playing; },
+        get speed() { return state.speed; },
+        takeSeek() { const s = state.pendingSeek; state.pendingSeek = null; return s; },
+        show(i) { state.index = i; sync(); target.dispatchEvent(new Event("frame")); },
+        setPlaying(p) { state.playing = p; sync(); },
+        seek(i) { state.pendingSeek = i; changed(); },
+        reset() { state.playing = true; state.pendingSeek = 0; sync(); },
+        on(fn) { target.addEventListener("change", fn); return () => target.removeEventListener("change", fn); },
+        onFrame(fn) { target.addEventListener("frame", fn); return () => target.removeEventListener("frame", fn); }
+      };
+    })();
+    display(player.node);
+  </script>
+  <script id="16" type="text/x-tsx">
+    {
+    const svg = d3.create("svg")
+      .attr("viewBox", [0, 0, chartWidth, height])
+      .attr("width", chartWidth)
+      .attr("height", height)
+      .attr("style", "max-width: 100%; height: auto; font: 10px var(--sans-serif);");
+
+    // hide bars while they slide in from / out to the slot below rank n
+    const clip = uid("race");
+    svg.append("clipPath").attr("id", clip.id)
+      .append("rect").attr("x", 0).attr("y", margin.top).attr("width", chartWidth).attr("height", barSize * n);
+
+    const updateBars = bars(svg, clip);
+    const updateAxis = axis(svg);
+    const updateLabels = labels(svg, clip);
+    momentumLegend(svg);
+    const updateFollow = follow(svg);
+    const updateTicker = ticker(svg);
+
+    display(svg.node());
+
+    // stop cleanly when the cell re-runs (new sex, resize)
+    let stopped = false;
+    invalidation.then(() => { stopped = true; svg.interrupt(); });
+
+    // Draw one keyframe. dur = 0 jumps there instantly (used for scrubbing).
+    function draw(idx, dur) {
+      const keyframe = keyframes[idx];
+      const followed = highlightInput.value;   // read without making the chart restart
+      const transition = svg.transition().duration(dur).ease(d3.easeLinear);
+
+      x.domain([0, keyframe[1][0].value]);
+
+      updateAxis(keyframe, transition);
+      updateBars(keyframe, transition, followed);
+      updateLabels(keyframe, transition, followed);
+      updateFollow(keyframe, transition, followed);
+      updateTicker(keyframe, transition);
+
+      player.show(idx);   // moves the scrubber and year label
+      return transition.end();
+    }
+
+    // resolves on the next play/pause/scrub event (or when this cell is torn down)
+    const idle = () => new Promise(resolve => {
+      const off = player.on(() => { off(); resolve(); });
+      invalidation.then(() => { off(); resolve(); });
+    });
+
+    // changing the followed name redraws the current frame (also while paused)
+    const refollow = () => player.seek(player.index);
+    highlightInput.addEventListener("input", refollow);
+    invalidation.then(() => highlightInput.removeEventListener("input", refollow));
+
+    player.reset();   // start at the first year, playing
+    let i = 0;
+
+    while (!stopped) {
+      const seek = player.takeSeek();
+      try {
+        if (seek != null) { i = seek; await draw(i, 0); }                                          // scrub / jump
+        else if (player.playing && i < player.max) { i += 1; await draw(i, duration / player.speed); } // play, at the chosen speed
+        else if (player.playing) player.setPlaying(false);                                         // reached the end
+        else await idle();                                                                         // paused
+      } catch { break; }
+    }
+    }
+  </script>
+  <script id="30" type="text/markdown">
+    The map follows the race's year, coloring each state by its #1 name, or, when you follow a name, by how common that name was there (per 100,000 births). Press play to watch single names sweep the country and then break apart into a patchwork; click a state to see its top 5 that year.
+  </script>
+  <script id="24" type="text/x-tsx">
+    {
+    const mapWidth = chartWidth - panelWidth;            // map on the left, panel on the right
+    const scale = mapWidth / 975;                        // the us-atlas shapes are drawn for 975 × 610
+    const top = 34;
+    const mapHeight = top + 610 * scale;
+
+    const svg = d3.create("svg")
+      .attr("viewBox", [0, 0, chartWidth, mapHeight])
+      .attr("width", chartWidth)
+      .attr("height", mapHeight)
+      .attr("style", "max-width: 100%; height: auto; font: 11px var(--sans-serif);");
+
+    const heading = svg.append("text").attr("x", 0).attr("y", 18)
+      .style("font", "bold 15px var(--sans-serif)");
+
+    const states = topojson.feature(us, us.objects.states).features;
+    const shapes = svg.append("g").attr("transform", `translate(0,${top}) scale(${scale})`)
+      .selectAll("path")
+      .data(states)
+      .join("path")
+        .attr("d", d3.geoPath())
+        .attr("stroke", "white")
+        .attr("stroke-width", 0.75)
+        .attr("vector-effect", "non-scaling-stroke")
+        .style("cursor", "pointer")
+        .on("click", (event, d) => {
+          const abbr = STATE_ABBR[d.properties.name];
+          selected = selected === abbr ? null : abbr;
+          render();
+        });
+    const tips = shapes.append("title");
+
+    // right-hand panel
+    const px = mapWidth + 16, pw = panelWidth - 26;
+    const legend = svg.append("g").attr("transform", `translate(${px},${top})`);
+    const detail = svg.append("g").attr("transform", `translate(${px},${top + 230})`);
+    const grad = uid("map-rate");
+    const gradStops = svg.append("defs").append("linearGradient").attr("id", grad.id);
+
+    let selected = null;
+
+    function render() {
+      const year = player.year;
+      const followed = highlightInput.value;
+      const hasData = year >= stateFirstYear;
+      const yearTop = top5ByYear.get(year);
+      const series = followed ? ratesByName.get(followed) : null;
+      const idx = year - stateFirstYear;
+
+      // follow mode: fixed scale per name (its highest value in any state, any year) so growth shows
+      let rateColor = null;
+      if (followed) {
+        const max = d3.max(series?.values() ?? [], arr => d3.max(arr)) || 1;
+        rateColor = d3.scaleSequentialSqrt([0, max], t => d3.interpolateBlues(0.12 + 0.88 * t));
+      }
+      const rateOf = abbr => series?.get(abbr)?.[idx] ?? null;
+
+      heading.text(!hasData ? `${year}: state data begins in ${stateFirstYear}`
+        : followed ? `${year}: how common is ${followed} in each state?`
+        : `${year}: the #1 name in each state`);
+
+      shapes
+        .attr("fill", d => {
+          const abbr = STATE_ABBR[d.properties.name];
+          if (!hasData) return "#eee";
+          if (followed) { const r = rateOf(abbr); return r == null ? "#e4e4e4" : rateColor(r); }
+          const first = yearTop?.get(abbr)?.[0];
+          return first ? topOneColor(first.name) : "#eee";
+        })
+        .attr("stroke", d => STATE_ABBR[d.properties.name] === selected ? "black" : "white")
+        .attr("stroke-width", d => STATE_ABBR[d.properties.name] === selected ? 2 : 0.75)
+        .filter(d => STATE_ABBR[d.properties.name] === selected).raise();
+
+      tips.text(d => {
+        const abbr = STATE_ABBR[d.properties.name];
+        if (!hasData) return d.properties.name;
+        if (followed) {
+          const r = rateOf(abbr);
+          return `${d.properties.name}: ${r == null ? "fewer than 5 babies" : `${formatNumber(r)} per 100,000 ${sex === "F" ? "girls" : "boys"}`}`;
+        }
+        const first = yearTop?.get(abbr)?.[0];
+        return first ? `${d.properties.name}: ${first.name} (${formatNumber(first.count)} babies)` : d.properties.name;
+      });
+
+      // legend
+      legend.selectChildren().remove();
+      if (hasData && followed) {
+        const max = rateColor.domain()[1];
+        gradStops.selectAll("stop").data(d3.ticks(0, 1, 10)).join("stop")
+          .attr("offset", t => `${t * 100}%`)
+          .attr("stop-color", t => rateColor(t * t * max));   // t² because the scale is sqrt
+        legend.append("text").attr("dy", "0.71em").attr("font-weight", "bold").text(`${followed}, per 100,000 ${sex === "F" ? "girls" : "boys"}`);
+        legend.append("rect").attr("y", 20).attr("width", pw).attr("height", 10).attr("fill", grad.href);
+        legend.append("text").attr("y", 44).text("0");
+        legend.append("text").attr("y", 44).attr("x", pw).attr("text-anchor", "end").text(formatNumber(max));
+        legend.append("rect").attr("y", 56).attr("width", 10).attr("height", 10).attr("fill", "#e4e4e4");
+        legend.append("text").attr("y", 65).attr("x", 16).text("fewer than 5 babies");
+      } else if (hasData) {
+        // names that are #1 somewhere this year, by number of states
+        const counts = d3.sort(d3.rollup(Array.from(yearTop?.values() ?? [], rows => rows[0].name), v => v.length, d => d),
+          ([, c]) => -c);
+        legend.append("text").attr("dy", "0.71em").attr("font-weight", "bold").text("#1 name · number of states");
+        const rows = legend.selectAll("g.row").data(counts.slice(0, 10)).join("g")
+          .attr("class", "row").attr("transform", (_, i) => `translate(0,${22 + i * 17})`);
+        rows.append("rect").attr("width", 11).attr("height", 11).attr("fill", ([name]) => topOneColor(name));
+        rows.append("text").attr("x", 17).attr("y", 9.5).text(([name, c]) => `${name} · ${c}`);
+        if (counts.length > 10) {
+          legend.append("text").attr("y", 22 + 10 * 17 + 9).attr("fill", "#777")
+            .text(`+ ${counts.length - 10} more (hover a state)`);
+        }
+      }
+
+      // selected state's top 5
+      detail.selectChildren().remove();
+      if (!selected) {
+        detail.append("text").attr("fill", "#777").text("Click a state to see its top 5");
+      } else {
+        detail.append("text").attr("font-weight", "bold").text(`${STATE_NAMES[selected]}, ${year}`);
+        const rows = hasData ? yearTop?.get(selected) ?? [] : [];
+        if (!rows.length) detail.append("text").attr("y", 18).attr("fill", "#777").text("no state data this year");
+        rows.forEach((d, i) => {
+          detail.append("text").attr("y", 18 + i * 16)
+            .attr("font-weight", d.name === followed ? "bold" : null)
+            .text(`${d.rank}. ${d.name}  ${formatNumber(d.count)}  (${(d.share * 100).toFixed(1)}%)`);
+        });
+        if (followed && hasData && !rows.some(d => d.name === followed)) {
+          const r = rateOf(selected);
+          detail.append("text").attr("y", 18 + rows.length * 16 + 6).attr("fill", "#2166ac")
+            .text(`${followed}: ${r == null ? "fewer than 5 babies" : `${formatNumber(r)} per 100,000`}`);
+        }
+      }
+    }
+
+    // redraw when the year changes (play / scrub / replay) or a new name is followed
+    let lastKey;
+    const onFrame = () => {
+      const key = `${player.year}|${highlightInput.value}`;
+      if (key !== lastKey) { lastKey = key; render(); }
+    };
+    invalidation.then(player.onFrame(onFrame));
+    render();
+    display(svg.node());
+    }
+  </script>
+  <script id="12" type="text/x-tsx" pinned="">
+    const n = 20;             // bars in the race
+    const k = 10;             // in-between frames per year (higher = smoother, slower)
+    const duration = 120;     // ms per frame, so one year = k * duration ms
+    const momentumMax = 0.15; // ±15% per year gets the strongest red / blue
+
+    const color = d3.scaleDiverging([-momentumMax, 0, momentumMax],
+        d3.interpolateRgbBasis(["#b2182b", "#c8c8c8", "#2166ac"]))
+      .clamp(true);
+
+    const formatNumber = d3.format(",d");
+  </script>
+  <script id="13" type="text/x-tsx" pinned="">
+    // [[year, Map(name -> row)], ...] sorted by year
+    const yearData = Array.from(d3.group(data, d => d.year), ([year, rows]) => [year, new Map(rows.map(d => [d.name, d]))])
+      .sort((a, b) => d3.ascending(a[0], b[0]));
+
+    // Mix two yearly rows (either may be missing) at t in [0, 1]
+    function blend(a, b, t) {
+      const mix = (u, v) => u * (1 - t) + v * t;
+      return {
+        value: mix(a?.count ?? 0, b?.count ?? 0),
+        momentum: mix(a?.momentum ?? 0, b?.momentum ?? 0),
+        // real national rank, used for the followed name once it leaves the race
+        trueRank: a && b ? mix(a.rank, b.rank) : (a ?? b)?.rank ?? null
+      };
+    }
+
+    // Sort one frame by value. Anything past n gets rank n (parked under the race).
+    function rankFrame(valueOf) {
+      const frame = names.map(name => ({name, ...valueOf(name)}));
+      frame.sort((a, b) => d3.descending(a.value, b.value));
+      for (let i = 0; i < frame.length; ++i) frame[i].rank = Math.min(n, i);
+      return frame;
+    }
+
+    const keyframes = [];
+    for (const [[ya, a], [yb, b]] of d3.pairs(yearData)) {
+      for (let i = 0; i < k; ++i) {
+        const t = i / k;
+        keyframes.push([ya + (yb - ya) * t, rankFrame(name => blend(a.get(name), b.get(name), t))]);
+      }
+    }
+    {
+      const [yl, last] = yearData[yearData.length - 1];
+      keyframes.push([yl, rankFrame(name => blend(last.get(name), last.get(name), 0))]);
+    }
+
+    const nameframes = d3.groups(keyframes.flatMap(([, frame]) => frame), d => d.name);
+    const prev = new Map(nameframes.flatMap(([, frames]) => d3.pairs(frames, (a, b) => [b, a])));
+    const next = new Map(nameframes.flatMap(([, frames]) => d3.pairs(frames)));
+  </script>
+  <script id="14" type="text/x-tsx" pinned="">
+    const barSize = 26;
+    const margin = {top: 20, right: 10, bottom: 8, left: 0};
+    const chartWidth = Math.max(640, width);                               // `width` = notebook width
+    const panelWidth = Math.max(200, Math.min(280, chartWidth * 0.28));    // right side: legend, trail, year
+    const labelRoom = 120;                                                 // room for "Name 12,345" past the bar
+
+    // n race rows + a gap + one row for the followed name
+    const height = margin.top + barSize * (n + 1.6) + margin.bottom;
+
+    const x = d3.scaleLinear([0, 1], [margin.left, chartWidth - panelWidth - labelRoom]);
+
+    const y = d3.scaleBand()
+      .domain(d3.range(n + 1))
+      .rangeRound([margin.top, margin.top + barSize * (n + 1 + 0.1)])
+      .padding(0.1);
+  </script>
+  <script id="15" type="text/x-tsx" pinned="">
+    // unique ids for clip paths / gradients
+    function uid(name) {
+      const id = `${name}-${Math.random().toString(36).slice(2, 10)}`;
+      return {id, href: `url(#${id})`};
+    }
+
+    function bars(svg, clip) {
+      let bar = svg.append("g").attr("clip-path", clip.href).selectAll("rect");
+
+      return ([, frame], transition, followed) => bar = bar
+        .data(frame.slice(0, n), d => d.name)
+        .join(
+          enter => enter.append("rect")
+            .attr("fill", d => color(d.momentum))
+            .attr("height", y.bandwidth())
+            .attr("x", x(0))
+            .attr("y", d => y((prev.get(d) || d).rank))
+            .attr("width", d => x((prev.get(d) || d).value) - x(0)),
+          update => update,
+          exit => exit.transition(transition).remove()
+            .attr("y", d => y((next.get(d) || d).rank))
+            .attr("width", d => x((next.get(d) || d).value) - x(0))
+        )
+        .attr("fill-opacity", d => !followed || d.name === followed ? 0.9 : 0.3)
+        .attr("stroke", d => d.name === followed ? "black" : null)
+        .attr("stroke-width", 2)
+        .call(bar => bar.transition(transition)
+          .attr("y", d => y(d.rank))
+          .attr("width", d => x(d.value) - x(0))
+          .attr("fill", d => color(d.momentum)));
+    }
+
+    function textTween(a, b) {
+      const i = d3.interpolateNumber(a, b);
+      return function(t) { this.textContent = formatNumber(i(t)); };
+    }
+
+    // "Name  12,345" just to the right of each bar
+    function labels(svg, clip) {
+      let label = svg.append("g")
+          .attr("clip-path", clip.href)
+          .style("font", "12px var(--sans-serif)")
+          .style("font-variant-numeric", "tabular-nums")
+        .selectAll("text");
+
+      const place = d => `translate(${x(d.value)},${y(d.rank) + y.bandwidth() / 2})`;
+
+      return ([, frame], transition, followed) => label = label
+        .data(frame.slice(0, n), d => d.name)
+        .join(
+          enter => enter.append("text")
+            .attr("transform", d => place(prev.get(d) || d))
+            .attr("x", 6)
+            .attr("dy", "0.35em")
+            .call(text => text.append("tspan").attr("font-weight", "bold").text(d => d.name))
+            .call(text => text.append("tspan").attr("class", "count").attr("dx", 6).attr("fill", "#777")),
+          update => update,
+          exit => exit.transition(transition).remove()
+            .attr("transform", d => place(next.get(d) || d))
+            .call(g => g.select(".count").tween("text", d => textTween(d.value, (next.get(d) || d).value)))
+        )
+        .attr("opacity", d => !followed || d.name === followed ? 1 : 0.45)
+        .call(text => text.transition(transition)
+          .attr("transform", place)
+          .call(g => g.select(".count").tween("text", d => textTween((prev.get(d) || d).value, d.value))));
+    }
+
+    function axis(svg) {
+      const g = svg.append("g").attr("transform", `translate(0,${margin.top})`);
+      const axis = d3.axisTop(x)
+        .ticks((x.range()[1] - x.range()[0]) / 120)
+        .tickSizeOuter(0)
+        .tickSizeInner(-barSize * (n + y.padding()));
+
+      return (_, transition) => {
+        g.transition(transition).call(axis);
+        g.select(".tick:first-of-type text").remove();
+        g.selectAll(".tick:not(:first-of-type) line").attr("stroke", "white");
+        g.select(".domain").remove();
+      };
+    }
+
+    function ticker(svg) {
+      const now = svg.append("text")
+        .style("font", `bold ${barSize * 2.4}px var(--sans-serif)`)
+        .style("font-variant-numeric", "tabular-nums")
+        .attr("text-anchor", "end")
+        .attr("x", chartWidth - margin.right)
+        .attr("y", margin.top + barSize * n)
+        .text(Math.floor(keyframes[0][0]));
+
+      return ([year], transition) => transition.end().then(() => now.text(Math.floor(year)), () => {});
+    }
+
+    function momentumLegend(svg) {
+      const w = panelWidth - 20;
+      const grad = uid("momentum");
+      svg.append("defs").append("linearGradient").attr("id", grad.id)
+        .selectAll("stop").data(d3.ticks(0, 1, 10)).join("stop")
+          .attr("offset", t => `${t * 100}%`)
+          .attr("stop-color", t => color(-momentumMax + t * 2 * momentumMax));
+
+      const g = svg.append("g")
+        .attr("transform", `translate(${chartWidth - panelWidth + 10},${margin.top})`)
+        .style("font", "11px var(--sans-serif)");
+      g.append("text").attr("font-weight", "bold").attr("dy", "0.71em").text("Bar color = momentum");
+      g.append("text").attr("y", 15).attr("dy", "0.71em").attr("fill", "#666")
+        .text("avg. yearly change in share of births");
+      g.append("rect").attr("y", 32).attr("width", w).attr("height", 10).attr("fill", grad.href);
+      g.append("text").attr("y", 56).text(`▼ falling ${momentumMax * 100}%+`);
+      g.append("text").attr("y", 56).attr("x", w / 2).attr("text-anchor", "middle").text("steady");
+      g.append("text").attr("y", 56).attr("x", w).attr("text-anchor", "end").text(`rising ${momentumMax * 100}%+ ▲`);
+    }
+
+    // The followed name: a pinned bar under the race when it isn't in the top n,
+    // plus a rank-history trail in the side panel that draws itself as the years go by.
+    function follow(svg) {
+      // pinned bar
+      const lineY = margin.top + barSize * (n + 0.25);
+      const pinY = margin.top + barSize * (n + 0.45);
+      const pin = svg.append("g").attr("display", "none");
+      pin.append("line")
+        .attr("x1", x(0)).attr("x2", x.range()[1] + labelRoom - 10)
+        .attr("y1", lineY).attr("y2", lineY)
+        .attr("stroke", "#999").attr("stroke-dasharray", "3,3");
+      const pinRect = pin.append("rect")
+        .attr("x", x(0)).attr("y", pinY).attr("height", y.bandwidth())
+        .attr("stroke", "black").attr("stroke-width", 2).attr("fill-opacity", 0.9);
+      const pinText = pin.append("text")
+        .attr("y", pinY + y.bandwidth() / 2).attr("dy", "0.35em")
+        .style("font", "12px var(--sans-serif)")
+        .style("font-variant-numeric", "tabular-nums");
+
+      // trail panel
+      const left = chartWidth - panelWidth + 44, right = chartWidth - margin.right;
+      const top = margin.top + 100, bottom = margin.top + barSize * (n - 4);
+      const tx = d3.scaleLinear(d3.extent(yearData, d => d[0]), [left, right]);
+      const ty = d3.scaleLog().range([top, bottom]);   // rank 1 at the top
+      const lineGen = d3.line().defined(d => d.rank != null).x(d => tx(d.year)).y(d => ty(d.rank));
+
+      const panel = svg.append("g").style("font", "11px var(--sans-serif)");
+      const title = panel.append("text").attr("x", chartWidth - panelWidth + 10).attr("y", top - 18).attr("font-weight", "bold");
+      const yAxis = panel.append("g").attr("transform", `translate(${left},0)`);
+      panel.append("g").attr("transform", `translate(0,${bottom})`)
+        .call(d3.axisBottom(tx).ticks(4, "d").tickSizeOuter(0));
+      const cutoff = panel.append("line").attr("x1", left).attr("x2", right)
+        .attr("stroke", "#999").attr("stroke-dasharray", "3,3");
+      const cutoffLabel = panel.append("text").attr("x", right).attr("dy", "-0.4em")
+        .attr("text-anchor", "end").attr("fill", "#777").text(`top ${n}`);
+      const ghost = panel.append("path").attr("fill", "none").attr("stroke", "#ddd").attr("stroke-width", 1.5);
+      const trail = panel.append("path").attr("fill", "none").attr("stroke", "black").attr("stroke-width", 2);
+      const dot = panel.append("circle").attr("r", 4).attr("fill", "black");
+      const dotLabel = panel.append("text").attr("dy", "-0.7em").attr("text-anchor", "middle").attr("font-weight", "bold");
+
+      let current, series;
+
+      return ([year, frame], transition, followed) => {
+        // a new name was picked: rebuild its full history and the rank scale
+        if (followed !== current) {
+          current = followed;
+          series = followed
+            ? yearData.map(([yr, rows]) => ({year: yr, rank: rows.get(followed)?.rank ?? null}))
+            : [];
+          ty.domain([1, Math.max(100, d3.max(series, d => d.rank) ?? 100)]).nice();
+          yAxis.call(d3.axisLeft(ty).ticks(4, "~s").tickSizeOuter(0));
+          yAxis.select(".domain").remove();
+          cutoff.attr("y1", ty(n)).attr("y2", ty(n));
+          cutoffLabel.attr("y", ty(n));
+          ghost.attr("d", lineGen(series));
+          title.text(followed ? `${followed}: national rank` : "Pick a name to follow ↑");
+          panel.selectAll("path, circle, line, g").attr("display", followed ? null : "none");
+          cutoffLabel.attr("display", followed ? null : "none");   // the "top n" label is a <text>, so hide it explicitly
+          dotLabel.text("");
+        }
+
+        if (!followed) { pin.attr("display", "none"); return; }
+
+        const d = frame.find(d => d.name === followed);
+        const rank = d?.trueRank;
+
+        // trail up to "now"
+        const pts = series.filter(p => p.year <= year);
+        if (rank != null) pts.push({year, rank});
+        trail.attr("d", lineGen(pts));
+        dot.attr("display", rank != null ? null : "none").attr("cx", tx(year)).attr("cy", ty(rank ?? 1));
+        dotLabel.attr("x", tx(year)).attr("y", ty(rank ?? 1)).text(rank != null ? `#${Math.round(rank)}` : "");
+
+        // pinned bar, only while the name is outside the top n
+        const outside = d && d.rank >= n;
+        pin.attr("display", outside ? null : "none");
+        if (outside) {
+          pinRect.attr("width", x(d.value) - x(0)).attr("fill", color(d.momentum));
+          pinText.attr("x", x(d.value) + 6).text(null)
+            .call(t => t.append("tspan").attr("font-weight", "bold").text(d.name))
+            .call(t => t.append("tspan").attr("dx", 6).attr("fill", "#777")
+              .text(rank != null
+                ? `#${Math.max(n + 1, Math.round(rank))} · ${formatNumber(d.value)}`   // never claim a top-n rank here
+                : "fewer than 5 babies"));
+        }
+      };
+    }
+  </script>
+  <script id="21" type="text/x-tsx" pinned="">
+    const stateTop5 = await FileAttachment("state_top5.csv").csv({typed: true});
+    const stateRates = await FileAttachment("state_name_rates.csv").csv();   // untyped on purpose: `rates` must stay text
+    const us = await d3.json("https://cdn.jsdelivr.net/npm/us-atlas@3/states-albers-10m.json");
+  </script>
+  <script id="22" type="text/x-tsx" pinned="">
+    import * as topojson from "npm:topojson-client";
+  </script>
+  <script id="23" type="text/x-tsx" pinned="">
+    const STATE_NAMES = {
+      AL: "Alabama", AK: "Alaska", AZ: "Arizona", AR: "Arkansas", CA: "California", CO: "Colorado",
+      CT: "Connecticut", DE: "Delaware", DC: "District of Columbia", FL: "Florida", GA: "Georgia",
+      HI: "Hawaii", ID: "Idaho", IL: "Illinois", IN: "Indiana", IA: "Iowa", KS: "Kansas", KY: "Kentucky",
+      LA: "Louisiana", ME: "Maine", MD: "Maryland", MA: "Massachusetts", MI: "Michigan", MN: "Minnesota",
+      MS: "Mississippi", MO: "Missouri", MT: "Montana", NE: "Nebraska", NV: "Nevada", NH: "New Hampshire",
+      NJ: "New Jersey", NM: "New Mexico", NY: "New York", NC: "North Carolina", ND: "North Dakota",
+      OH: "Ohio", OK: "Oklahoma", OR: "Oregon", PA: "Pennsylvania", RI: "Rhode Island", SC: "South Carolina",
+      SD: "South Dakota", TN: "Tennessee", TX: "Texas", UT: "Utah", VT: "Vermont", VA: "Virginia",
+      WA: "Washington", WV: "West Virginia", WI: "Wisconsin", WY: "Wyoming"
+    };
+    const STATE_ABBR = Object.fromEntries(Object.entries(STATE_NAMES).map(([abbr, name]) => [name, abbr]));
+
+    const stateFirstYear = 1910;   // the state file starts here
+
+    // year -> state -> top 5 rows (rank 1 first)
+    const top5ByYear = d3.group(
+      stateTop5.filter(d => d.sex === sex).sort((a, b) => a.rank - b.rank),
+      d => d.year, d => d.state
+    );
+
+    // name -> state -> [per-100k value for 1910, 1911, …, 2020] (null = fewer than 5 babies)
+    const ratesByName = d3.rollup(
+      stateRates.filter(d => d.sex === sex),
+      ([d]) => d.rates.split(" ").map(v => v === "" ? null : +v),
+      d => d.name, d => d.state
+    );
+
+    // A fixed color for each of the 9 names that were #1 in the most state-years; all others share gray.
+    const topOneColor = (() => {
+      const counts = d3.rollup(stateTop5.filter(d => d.sex === sex && d.rank === 1), v => v.length, d => d.name);
+      const common = d3.sort(counts, ([, c]) => -c).slice(0, 9).map(([name]) => name);
+      const scale = d3.scaleOrdinal(common, d3.schemeTableau10.slice(0, 9)).unknown("#bab0ac");
+      scale.isOther = name => !common.includes(name);
+      return scale;
+    })();
+  </script>
+</notebook>
